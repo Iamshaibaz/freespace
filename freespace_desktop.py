@@ -8,11 +8,11 @@ import heapq, os, shutil, subprocess, sys, time
 from datetime import datetime
 
 from PySide6.QtCore import QTimer, Qt, QThread, Signal, QUrl, QRectF, QSettings, QEvent
-from PySide6.QtGui import QDesktopServices, QColor, QPainter, QFont, QShortcut, QKeySequence
+from PySide6.QtGui import QDesktopServices, QColor, QPainter, QFont, QFontMetrics, QShortcut, QKeySequence
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
                                QPushButton, QCheckBox, QProgressBar, QTableWidget, QTableWidgetItem, QFrame,
                                QHeaderView, QMessageBox, QFileDialog, QAbstractItemView, QMenu, QStyledItemDelegate,
-                               QScrollArea, QStyle)
+                               QScrollArea, QStyle, QSizePolicy)
 
 HOME = os.path.expanduser("~")
 TOP_FILES, TOP_FOLDERS = 500, 200
@@ -109,6 +109,7 @@ def style(dark, z=1.0):
     QPushButton#chip {{ padding:4px 11px; border-radius:13px; }}
     QPushButton#chip:checked, QPushButton#tab:checked {{ background:#2f6fed; color:white; border-color:#2f6fed; }}
     QPushButton#danger {{ color:#d92d20; padding:4px 10px; }} QPushButton#small {{ padding:4px 10px; }}
+    #chipscroll, #chipscroll > QWidget > QWidget {{ background:transparent; border:none; }}
     QCheckBox {{ color:{mute}; }}
     QProgressBar {{ background:{line}; border:none; border-radius:7px; max-height:14px; min-height:14px; }}
     QTableWidget {{ background:{card}; border:none; color:{ink}; gridline-color:{line}; }}
@@ -203,7 +204,7 @@ class Win(QMainWindow):
         r = QHBoxLayout()
         self.samefs = QCheckBox("Stay on this drive only"); self.samefs.setChecked(True); r.addWidget(self.samefs)
         for name, p in (("Home", HOME), ("Downloads", HOME + "/Downloads"), (".cache", HOME + "/.cache"), ("Whole drive (/)", "/")):
-            q = QPushButton(name); q.setObjectName("chip"); q.clicked.connect(lambda _=False, p=p: self.quick(p)); r.addWidget(q)
+            q = QPushButton(name); q.setObjectName("chip"); q.setProperty("_bp", self.base_pt); self.fit_chip(q); q.clicked.connect(lambda _=False, p=p: self.quick(p)); r.addWidget(q)
         r.addStretch(); l.addLayout(r)
         self.status = QLabel(""); self.status.setObjectName("mute"); l.addWidget(self.status)
         v.addWidget(f)
@@ -213,7 +214,7 @@ class Win(QMainWindow):
         self.sum = QLabel(); self.sum.setStyleSheet("font-weight:600"); ol.addWidget(self.sum)
         sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFixedHeight(46); sc.setFrameShape(QFrame.NoFrame)
         sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded); sc.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        sc.setStyleSheet("background:transparent")
+        sc.setObjectName("chipscroll")
         self.chipw = QWidget(); self.chips = QHBoxLayout(self.chipw); self.chips.setContentsMargins(0, 0, 0, 0)
         sc.setWidget(self.chipw); ol.addWidget(sc)
 
@@ -260,6 +261,13 @@ class Win(QMainWindow):
         QSettings("FreeSpace", "FreeSpace").setValue("zoom", z)
         self._timer.start()  # coalesce rapid wheel/key presses into one redraw
 
+    def fit_chip(self, q):
+        """Give a chip its own font and an exact width, so it is never squeezed or clipped."""
+        q.setFont(self.chip_font()); q.ensurePolished()
+        big = QFont(q.font()); big.setPointSizeF(self.base_pt * self.zoom)  # measure with the larger size: never clips
+        q.setFixedWidth(QFontMetrics(big).horizontalAdvance(q.text()) + int(30 * self.zoom))
+        q.setFixedHeight(int(28 * self.zoom))
+
     def chip_font(self):
         f = QFont(self.font()); f.setPointSizeF(self.base_pt * self.zoom * 0.85); return f
 
@@ -276,6 +284,8 @@ class Win(QMainWindow):
                 w.setProperty("_bp", bp)
             k = 1.9 if w is self.title_lbl else 0.85 if w.objectName() == "chip" else 1.0
             nf = QFont(w.font()); nf.setPointSizeF(bp * k * z); w.setFont(nf)
+            if w.objectName() == "chip":
+                self.fit_chip(w)
         self.setFont(QFont(self.font().family(), int(self.base_pt * z)))
         self.zoom_btn.setText(f"{round(z*100)}%")
         self.table.verticalHeader().setDefaultSectionSize(int(52 * z))
@@ -330,10 +340,15 @@ class Win(QMainWindow):
         res = self.res
         self.sum.setText(f"{'Stopped early (partial): ' if res['stopped'] else ''}{res['count']:,} files, {fmt(res['total'])} in {res['root']}")
         while self.chips.count():
-            self.chips.takeAt(0).widget().deleteLater()
+            it = self.chips.takeAt(0)
+            w = it.widget()
+            if w:
+                w.setParent(None)  # vanish now, not at next event-loop turn
+                w.deleteLater()
         lab = QLabel("By type:"); lab.setObjectName("mute"); self.chips.addWidget(lab)
         for e, sz in res["types"][:12]:
             q = QPushButton(f"{e} {fmt(sz)}"); q.setObjectName("chip"); q.setCheckable(True); q.setChecked(self.ext == e)
+            q.setProperty("_bp", self.base_pt); self.fit_chip(q)
             q.clicked.connect(lambda _=False, e=e: self.pick_ext(e)); self.chips.addWidget(q)
         self.chips.addStretch()
         self.fill()

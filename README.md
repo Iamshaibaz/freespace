@@ -2,6 +2,18 @@
 
 A simple Linux desktop app that shows what is eating your disk. It scans a folder (or the whole drive) and lists the **biggest files and folders first**, so you can check them and delete what you don't need.
 
+## Screenshots
+
+Screenshots use made-up demo data, not a real drive.
+
+![Biggest files](screenshots/02-biggest-files.png)
+
+![Biggest folders](screenshots/03-biggest-folders.png)
+
+![Filter by file type](screenshots/04-filter-by-type.png)
+
+![Zoomed in](screenshots/05-zoomed.png)
+
 ## Features
 
 - Disk usage bar with used and free space
